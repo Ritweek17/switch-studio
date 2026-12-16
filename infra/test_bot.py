@@ -7,8 +7,11 @@ import socket
 import struct
 from pathlib import Path
 
+import pytest
+
 from infra.bot import (
     MAX_SHIP_MESSAGE_CHARS,
+    BotError,
     CommandProcessor,
     RoomWorkflow,
     RunStore,
@@ -71,6 +74,29 @@ def test_websocket_reads_server_text_frame_and_sends_masked_client_frame():
         masked = client.receive_exactly(length)
         decoded = bytes(value ^ mask[i % 4] for i, value in enumerate(masked))
         assert json.loads(decoded) == {"type": "pong", "cursor": 9}
+    finally:
+        left.close()
+        right.close()
+
+
+def test_websocket_accepts_control_frames_at_the_125_byte_limit():
+    left, right = socket.socketpair()
+    try:
+        payload = b"x" * 125
+        right.sendall(bytes([0x89, 125]) + payload)
+        assert WebSocket(left).receive_frame() == (True, 9, payload)
+    finally:
+        left.close()
+        right.close()
+
+
+def test_websocket_rejects_oversized_control_frames_before_reading_payload():
+    left, right = socket.socketpair()
+    try:
+        payload = b"x" * 126
+        right.sendall(bytes([0x89, 126]) + struct.pack("!H", len(payload)) + payload)
+        with pytest.raises(BotError, match="control frame exceeds 125 bytes"):
+            WebSocket(left).receive_frame()
     finally:
         left.close()
         right.close()
