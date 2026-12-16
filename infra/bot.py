@@ -765,12 +765,17 @@ class WebSocket:
             length = struct.unpack("!Q", self.receive_exactly(8))[0]
         if length > 16 * 1024 * 1024:
             raise BotError("Switch WebSocket frame exceeds 16 MiB")
+        if opcode >= 8:
+            if opcode not in {8, 9, 10}:
+                raise BotError(f"Switch WebSocket sent unsupported control opcode {opcode}")
+            if not fin:
+                raise BotError("Switch WebSocket sent a fragmented control frame")
+            if length > 125:
+                raise BotError("Switch WebSocket control frame exceeds 125 bytes")
         mask = self.receive_exactly(4) if masked else b""
         payload = self.receive_exactly(length)
         if masked:
             payload = bytes(value ^ mask[index % 4] for index, value in enumerate(payload))
-        if not fin and opcode >= 8:
-            raise BotError("Switch WebSocket sent a fragmented control frame")
         return fin, opcode, payload
 
     def send_frame(self, opcode: int, payload: bytes) -> None:
